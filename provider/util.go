@@ -37,22 +37,40 @@ func normalizeMonitor(tpl map[string]interface{}) {
 	delete(tpl, "user")
 }
 
+// normalizeMonitorTriggers removes the ids OpenSearch generates for triggers and their actions.
+//
+// A trigger can be written flat ({"name": ..., "actions": [...]}), but OpenSearch returns it
+// wrapped in an object named after its type ({"query_level_trigger": {"id": ..., ...}}), and the
+// generated ids sit inside that wrapper. The wrapper is matched by the "_trigger" suffix every
+// trigger type shares (query_level_trigger, bucket_level_trigger, document_level_trigger,
+// chained_alert_trigger, ...), so a new type needs no change here.
 func normalizeMonitorTriggers(triggers []interface{}) {
 	for _, t := range triggers {
 		if trigger, ok := t.(map[string]interface{}); ok {
-			delete(trigger, "id")
+			normalizeMonitorTrigger(trigger)
 
-			if actions, ok := trigger["actions"].([]interface{}); ok {
-				normalizeMonitorTriggerActions(actions)
+			for key, value := range trigger {
+				if wrapped, ok := value.(map[string]interface{}); ok && strings.HasSuffix(key, "_trigger") {
+					normalizeMonitorTrigger(wrapped)
+				}
 			}
 		}
 	}
 }
 
+func normalizeMonitorTrigger(trigger map[string]interface{}) {
+	delete(trigger, "id")
+
+	if actions, ok := trigger["actions"].([]interface{}); ok {
+		normalizeMonitorTriggerActions(actions)
+	}
+}
+
 func normalizeMonitorTriggerActions(actions []interface{}) {
 	for _, a := range actions {
-		action := a.(map[string]interface{})
-		delete(action, "id")
+		if action, ok := a.(map[string]interface{}); ok {
+			delete(action, "id")
+		}
 	}
 }
 
