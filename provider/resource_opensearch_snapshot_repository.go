@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"log"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	elastic7 "github.com/olivere/elastic/v7"
@@ -60,6 +61,11 @@ func resourceOpensearchSnapshotRepositoryRead(d *schema.ResourceData, meta inter
 	repositoryType, settings, err = elastic7SnapshotGetRepository(osClient, id)
 
 	if err != nil {
+		if elastic7.IsNotFound(err) {
+			log.Printf("[WARN] OpenSearch snapshot repository (%s) not found, removing from state", id)
+			d.SetId("")
+			return nil
+		}
 		return err
 	}
 
