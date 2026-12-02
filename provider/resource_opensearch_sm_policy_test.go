@@ -7,6 +7,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/resource"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
+	elastic7 "github.com/olivere/elastic/v7"
 )
 
 func TestAccOpensearchSMPolicy(t *testing.T) {
@@ -41,8 +42,33 @@ func TestAccOpensearchSMPolicy(t *testing.T) {
 					),
 				),
 			},
+			{
+				// A policy deleted outside Terraform must be dropped from state on
+				// refresh and created again, not fail the refresh with a 404.
+				PreConfig: func() {
+					if err := testDeleteOpensearchSMPolicy("test_policy"); err != nil {
+						t.Fatalf("deleting the policy outside Terraform: %v", err)
+					}
+				},
+				Config: config,
+				Check: resource.ComposeTestCheckFunc(
+					testCheckOpensearchSMPolicyExists("opensearch_sm_policy.test_policy"),
+				),
+			},
 		},
 	})
+}
+
+func testDeleteOpensearchSMPolicy(policyName string) error {
+	client, err := getClient(testAccOpendistroProvider.Meta().(*ProviderConf))
+	if err != nil {
+		return err
+	}
+	_, err = client.PerformRequest(context.TODO(), elastic7.PerformRequestOptions{
+		Method: "DELETE",
+		Path:   "/_plugins/_sm/policies/" + policyName,
+	})
+	return err
 }
 
 func testCheckOpensearchSMPolicyExists(name string) resource.TestCheckFunc {
@@ -82,8 +108,11 @@ func testCheckOpensearchSMPolicyDestroy(s *terraform.State) error {
 		}
 		_, err = resourceOpensearchGetSMPolicy(rs.Primary.Attributes["policy_name"], meta.(*ProviderConf))
 
+		if elastic7.IsNotFound(err) {
+			return nil
+		}
 		if err != nil {
-			return nil // should be not found error
+			return err
 		}
 
 		return fmt.Errorf("OpenDistroSMPolicy %q still exists", rs.Primary.ID)
