@@ -178,7 +178,8 @@ func resourceOpensearchGetSMPolicy(policyName string, m interface{}) (SMPolicyRe
 	})
 
 	if err != nil {
-		return *response, fmt.Errorf("error getting policy: %+v : %+v", path, err)
+		log.Printf("[INFO] error getting policy at %s: %+v", path, err)
+		return *response, err
 	}
 	body = &res.Body
 
