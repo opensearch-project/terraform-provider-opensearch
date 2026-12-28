@@ -3,11 +3,14 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
+	"net/http"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
 	elastic7 "github.com/olivere/elastic/v7"
+	"github.com/olivere/elastic/v7/uritemplates"
 )
 
 func resourceOpensearchComponentTemplate() *schema.Resource {
@@ -76,14 +79,37 @@ func resourceOpensearchComponentTemplateRead(d *schema.ResourceData, meta interf
 }
 
 func elastic7GetComponentTemplate(client *elastic7.Client, id string) (string, error) {
-	res, err := client.IndexGetComponentTemplate(id).Do(context.TODO())
+	path, err := uritemplates.Expand("/_component_template/{name}", map[string]string{"name": id})
+	if err != nil {
+		return "", err
+	}
+	res, err := client.PerformRequest(context.TODO(), elastic7.PerformRequestOptions{
+		Method: http.MethodGet,
+		Path:   path,
+	})
 	if err != nil {
 		return "", err
 	}
 
-	// No more than 1 element is expected, if the index template is not found, previous call should
-	// return a 404 error
-	t := res.ComponentTemplates[0].ComponentTemplate
+	// The elastic client omits _meta from its component template type.
+	// Keep its handling of template and version, and preserve even an empty _meta object.
+	type componentTemplate struct {
+		elastic7.IndicesGetComponentTemplate
+		Meta json.RawMessage `json:"_meta,omitempty"`
+	}
+	var result struct {
+		ComponentTemplates []struct {
+			ComponentTemplate *componentTemplate `json:"component_template"`
+		} `json:"component_templates"`
+	}
+	if err := json.Unmarshal(res.Body, &result); err != nil {
+		return "", err
+	}
+	if len(result.ComponentTemplates) != 1 || result.ComponentTemplates[0].ComponentTemplate == nil {
+		return "", fmt.Errorf("expected a single component template for %q", id)
+	}
+
+	t := result.ComponentTemplates[0].ComponentTemplate
 	tj, err := json.Marshal(t)
 	if err != nil {
 		return "", err

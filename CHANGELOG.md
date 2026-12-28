@@ -6,6 +6,7 @@
 * Support for `AssumeRoleWithWebIdentity` via the new `aws_web_identity_role_arn` and `aws_web_identity_token_file` arguments, which default to the standard `AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE` environment variables so EKS IRSA works with no configuration ([#89](https://github.com/opensearch-project/terraform-provider-opensearch/issues/89))
 
 ### Fixed
+* Preserve `_meta` when reading `opensearch_component_template` so refresh no longer causes a persistent diff ([#357](https://github.com/opensearch-project/terraform-provider-opensearch/issues/357))
 
 ## [1.0.0] - 2023-04-15
 ### Added
