@@ -3,11 +3,50 @@ package provider
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/resource"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
+	elastic7 "github.com/olivere/elastic/v7"
 )
+
+func TestGetComponentTemplateMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"absent", `{"template":{}}`},
+		{"empty", `{"template":{},"_meta":{}}`},
+		{"nested", `{"template":{},"_meta":{"owner":"logs","tags":["a","b"],"extra":{"managed":true}}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.Path != "/_component_template/test" {
+					http.NotFound(w, r)
+					return
+				}
+				fmt.Fprintf(w, `{"component_templates":[{"name":"test","component_template":%s}]}`, tc.body)
+			}))
+			defer server.Close()
+
+			client, err := elastic7.NewSimpleClient(elastic7.SetURL(server.URL))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Stop()
+
+			got, err := elastic7GetComponentTemplate(client, "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !diffSuppressComponentTemplate("body", got, tc.body, nil) {
+				t.Errorf("unexpected diff after refresh: got %s, want %s", got, tc.body)
+			}
+		})
+	}
+}
 
 func TestAccOpensearchComponentTemplate(t *testing.T) {
 	provider := Provider()
@@ -122,6 +161,11 @@ resource "opensearch_component_template" "test" {
   name = "terraform-test"
   body = <<EOF
 {
+  "_meta": {
+    "owner": "terraform",
+    "labels": ["logs", "metrics"],
+    "details": { "managed": true }
+  },
   "template": {
     "settings": {
       "index": {
